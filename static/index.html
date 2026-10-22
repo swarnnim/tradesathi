@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TradeSathi — Alexa+ Simulator</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0f1420; color: #e8ecf4; }
+  header { padding: 16px 20px; background: #16203a; border-bottom: 2px solid #31c4f3; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: #9fb2d8; font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; max-width: 1200px; margin: 0 auto; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .panel { background: #182238; border-radius: 10px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 14px; color: #31c4f3; text-transform: uppercase; letter-spacing: .06em; }
+  #chat { height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .msg { padding: 8px 12px; border-radius: 12px; max-width: 88%; line-height: 1.45; font-size: 14px; }
+  .user { background: #233a6b; align-self: flex-end; }
+  .bot { background: #232a3d; align-self: flex-start; }
+  form { display: flex; gap: 8px; margin-top: 10px; }
+  input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #33436b; background: #0f1420; color: #e8ecf4; }
+  button { padding: 10px 16px; border: 0; border-radius: 8px; background: #31c4f3; color: #06222e; font-weight: 700; cursor: pointer; }
+  .examples { margin-top: 10px; font-size: 12px; color: #9fb2d8; }
+  .examples button { background: #233a6b; color: #cfe0ff; font-weight: 400; padding: 4px 8px; margin: 2px; font-size: 12px; }
+  pre { background: #0a0e18; border-radius: 8px; padding: 10px; font-size: 12px; overflow: auto; max-height: 220px; white-space: pre-wrap; word-break: break-word; }
+  .badge { display: inline-block; background: #0d3a2a; color: #5fe3a1; border-radius: 20px; padding: 2px 10px; font-size: 12px; }
+  .warn { color: #ffd166; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗣️ TradeSathi — Alexa+ Simulator</h1>
+  <p>A simulated Alexa+ experience powered by a self-hosted MCP server (Streamable HTTP, protocol 2025-11-25).
+     NSE market data + PAPER trading. <span class="badge" id="proto">MCP: connecting…</span></p>
+</header>
+<main>
+  <section class="panel">
+    <h2>Talk to Alexa+</h2>
+    <div id="chat">
+      <div class="msg bot">Namaste! I'm TradeSathi on Alexa+. Ask me for an NSE stock price,
+        top movers, a morning brief — or make a PAPER trade. <span class="warn">Paper only: no real money.</span></div>
+    </div>
+    <form id="form">
+      <input id="q" placeholder='Try "price of RELIANCE" or "buy 5 shares of TCS"' autocomplete="off">
+      <button type="submit">Ask</button>
+    </form>
+    <div class="examples">
+      Examples:
+      <button data-q="price of RELIANCE">price of RELIANCE</button>
+      <button data-q="top movers">top movers</button>
+      <button data-q="is the market open">is the market open</button>
+      <button data-q="morning brief">morning brief</button>
+      <button data-q="buy 5 shares of TCS">buy 5 shares of TCS</button>
+      <button data-q="portfolio">portfolio</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>The MCP layer (live JSON-RPC to /mcp)</h2>
+    <p style="font-size:12px;color:#9fb2d8;margin:0 0 6px;">Tool call sent to the MCP server:</p>
+    <pre id="call">{ }</pre>
+    <p style="font-size:12px;color:#9fb2d8;margin:10px 0 6px;">Raw tools/call result returned by the server:</p>
+    <pre id="result">{ }</pre>
+  </section>
+</main>
+<script>
+const chat = document.getElementById('chat');
+const callPre = document.getElementById('call');
+const resultPre = document.getElementById('result');
+const proto = document.getElementById('proto');
+
+function add(text, cls) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function ask(query) {
+  add(query, 'user');
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({query})
+  });
+  const data = await res.json();
+  add(data.reply, 'bot');
+  if (data.protocol_version) proto.textContent = 'MCP protocol: ' + data.protocol_version;
+  callPre.textContent = data.tool_call
+    ? JSON.stringify({jsonrpc: '2.0', method: 'tools/call', params: data.tool_call}, null, 2)
+    : '{ no tool call — help response }';
+  resultPre.textContent = data.result ? JSON.stringify(data.result, null, 2) : '{ }';
+}
+
+document.getElementById('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('q');
+  const v = input.value.trim();
+  if (v) { ask(v); input.value = ''; }
+});
+document.querySelectorAll('.examples button').forEach(b =>
+  b.addEventListener('click', () => ask(b.dataset.q)));
+</script>
+</body>
+</html>
