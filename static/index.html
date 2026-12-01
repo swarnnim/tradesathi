@@ -25,6 +25,17 @@
   pre { background: #0a0e18; border-radius: 8px; padding: 10px; font-size: 12px; overflow: auto; max-height: 220px; white-space: pre-wrap; word-break: break-word; }
   .badge { display: inline-block; background: #0d3a2a; color: #5fe3a1; border-radius: 20px; padding: 2px 10px; font-size: 12px; }
   .warn { color: #ffd166; font-size: 12px; }
+
+  .chart-panel { grid-column: 1 / -1; }
+  .chart-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
+  .chart-toolbar input[type="text"], .chart-toolbar select { background:#0f1420; color:#e8ecf4; border:1px solid #33436b; border-radius:7px; padding:9px; }
+  .chart-toolbar input[type="text"] { width:150px; }
+  .chart-toolbar label { color:#c5d1e8; font-size:12px; display:flex; align-items:center; gap:5px; }
+  #marketChart { width:100%; height:480px; min-height:320px; }
+  #chartStatus { color:#9fb2d8; font-size:12px; margin-top:8px; min-height:18px; }
+  .chart-attribution { color:#8797b7; font-size:11px; padding:0 16px 18px; text-align:center; }
+  .chart-attribution a { color:#31c4f3; }
+
 </style>
 </head>
 <body>
@@ -34,6 +45,36 @@
      NSE market data + PAPER trading. <span class="badge" id="proto">MCP: connecting…</span></p>
 </header>
 <main>
+
+  <section class="panel chart-panel">
+    <h2>Market chart · NSE</h2>
+    <div class="chart-toolbar">
+      <input id="chartSymbol" type="text" value="RELIANCE" aria-label="NSE symbol" spellcheck="false">
+      <select id="chartInterval" aria-label="Chart interval">
+        <option value="1m">1 minute</option>
+        <option value="5m" selected>5 minutes</option>
+        <option value="15m">15 minutes</option>
+        <option value="30m">30 minutes</option>
+        <option value="1h">1 hour</option>
+        <option value="1d">1 day</option>
+        <option value="1wk">1 week</option>
+      </select>
+      <select id="chartPeriod" aria-label="Historical range">
+        <option value="1d" selected>1 day</option>
+        <option value="5d">5 days</option>
+        <option value="1mo">1 month</option>
+        <option value="3mo">3 months</option>
+        <option value="6mo">6 months</option>
+        <option value="1y">1 year</option>
+      </select>
+      <button id="loadChart" type="button">Load chart</button>
+      <label><input id="showSma20" type="checkbox" checked> SMA 20</label>
+      <label><input id="showEma50" type="checkbox"> EMA 50</label>
+    </div>
+    <div id="marketChart" role="img" aria-label="Interactive candlestick and volume chart"></div>
+    <div id="chartStatus" aria-live="polite">Loading historical candles…</div>
+  </section>
+
   <section class="panel">
     <h2>Talk to Alexa+</h2>
     <div id="chat">
@@ -62,6 +103,7 @@
     <pre id="result">{ }</pre>
   </section>
 </main>
+<script src="https://unpkg.com/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 const chat = document.getElementById('chat');
 const callPre = document.getElementById('call');
@@ -100,6 +142,141 @@ document.getElementById('form').addEventListener('submit', (e) => {
 });
 document.querySelectorAll('.examples button').forEach(b =>
   b.addEventListener('click', () => ask(b.dataset.q)));
+
+// ---------------------------------------------------------------------------
+// Interactive chart (open-source Lightweight Charts + TradeSathi data API)
+// ---------------------------------------------------------------------------
+(() => {
+  const host = document.getElementById('marketChart');
+  const status = document.getElementById('chartStatus');
+  if (!host || !window.LightweightCharts) {
+    status.textContent = 'Chart library did not load. Check your internet connection.';
+    return;
+  }
+
+  const chart = LightweightCharts.createChart(host, {
+    width: host.clientWidth,
+    height: host.clientHeight,
+    layout: {
+      background: { type: 'solid', color: '#0a0e18' },
+      textColor: '#c7d2e8',
+      attributionLogo: true
+    },
+    grid: {
+      vertLines: { color: '#172137' },
+      horzLines: { color: '#172137' }
+    },
+    rightPriceScale: { borderColor: '#27334b' },
+    timeScale: { borderColor: '#27334b', timeVisible: true, secondsVisible: false },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+  });
+
+  const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+    upColor: '#26a69a',
+    downColor: '#ef5350',
+    borderVisible: false,
+    wickUpColor: '#26a69a',
+    wickDownColor: '#ef5350'
+  });
+  const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
+    priceFormat: { type: 'volume' },
+    priceScaleId: 'volume',
+    lastValueVisible: false,
+    priceLineVisible: false
+  });
+  chart.priceScale('volume').applyOptions({
+    scaleMargins: { top: 0.82, bottom: 0 },
+    visible: false
+  });
+  const smaSeries = chart.addSeries(LightweightCharts.LineSeries, {
+    color: '#f5c451', lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+    title: 'SMA 20'
+  });
+  const emaSeries = chart.addSeries(LightweightCharts.LineSeries, {
+    color: '#42a5f5', lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+    title: 'EMA 50'
+  });
+
+  function rollingSma(values, period) {
+    const out = [];
+    let total = 0;
+    for (let i = 0; i < values.length; i++) {
+      total += values[i].close;
+      if (i >= period) total -= values[i - period].close;
+      if (i >= period - 1) out.push({ time: values[i].time, value: total / period });
+    }
+    return out;
+  }
+
+  function rollingEma(values, period) {
+    if (values.length < period) return [];
+    const alpha = 2 / (period + 1);
+    let current = values.slice(0, period).reduce((sum, bar) => sum + bar.close, 0) / period;
+    const out = [{ time: values[period - 1].time, value: current }];
+    for (let i = period; i < values.length; i++) {
+      current = alpha * values[i].close + (1 - alpha) * current;
+      out.push({ time: values[i].time, value: current });
+    }
+    return out;
+  }
+
+  async function loadCandles() {
+    const symbol = document.getElementById('chartSymbol').value.trim().toUpperCase();
+    const interval = document.getElementById('chartInterval').value;
+    const period = document.getElementById('chartPeriod').value;
+    if (!symbol) { status.textContent = 'Enter an NSE symbol.'; return; }
+    status.textContent = 'Requesting historical candles…';
+    try {
+      const query = new URLSearchParams({ symbol, interval, period });
+      const response = await fetch('/api/candles?' + query.toString());
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Candle request failed.');
+      const bars = payload.candles.map(bar => ({
+        time: bar.time,
+        open: bar.open, high: bar.high, low: bar.low, close: bar.close
+      }));
+      const volumes = payload.candles.map(bar => ({
+        time: bar.time, value: bar.volume,
+        color: bar.close >= bar.open ? 'rgba(38,166,154,0.48)' : 'rgba(239,83,80,0.48)'
+      }));
+      candleSeries.setData(bars);
+      volumeSeries.setData(volumes);
+      smaSeries.setData(rollingSma(bars, 20));
+      emaSeries.setData(rollingEma(bars, 50));
+      smaSeries.applyOptions({ visible: document.getElementById('showSma20').checked });
+      emaSeries.applyOptions({ visible: document.getElementById('showEma50').checked });
+      chart.timeScale().fitContent();
+      status.textContent = payload.symbol + ' · ' + payload.interval + ' · ' +
+        payload.candles.length + ' candles · ' + payload.source +
+        ' · provider data may be delayed or incomplete.';
+    } catch (error) {
+      candleSeries.setData([]);
+      volumeSeries.setData([]);
+      smaSeries.setData([]);
+      emaSeries.setData([]);
+      status.textContent = 'Chart error: ' + error.message;
+    }
+  }
+
+  document.getElementById('loadChart').addEventListener('click', loadCandles);
+  document.getElementById('chartSymbol').addEventListener('keydown', event => {
+    if (event.key === 'Enter') loadCandles();
+  });
+  document.getElementById('showSma20').addEventListener('change', event => {
+    smaSeries.applyOptions({ visible: event.target.checked });
+  });
+  document.getElementById('showEma50').addEventListener('change', event => {
+    emaSeries.applyOptions({ visible: event.target.checked });
+  });
+  new ResizeObserver(entries => {
+    if (entries[0].contentRect.width > 0) {
+      chart.applyOptions({ width: Math.floor(entries[0].contentRect.width) });
+    }
+  }).observe(host);
+  loadCandles();
+})();
+
 </script>
+<footer class="chart-attribution">Charting library: TradingView Lightweight Charts™ · Copyright (c) 2025 TradingView, Inc. · <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a></footer>
 </body>
 </html>
