@@ -167,7 +167,20 @@ document.querySelectorAll('.examples button').forEach(b =>
       horzLines: { color: '#172137' }
     },
     rightPriceScale: { borderColor: '#27334b' },
-    timeScale: { borderColor: '#27334b', timeVisible: true, secondsVisible: false },
+    timeScale: {
+      borderColor: '#27334b', timeVisible: true, secondsVisible: false,
+      tickMarkFormatter: (time) => new Date(time * 1000).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      })
+    },
+    localization: {
+      locale: 'en-IN',
+      timeFormatter: (time) => new Date(time * 1000).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      })
+    },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
   });
 
