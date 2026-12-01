@@ -23,8 +23,10 @@ import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from market_data import fetch_candles
 
 MCP_URL = os.environ.get("MCP_URL", "http://127.0.0.1:8000/mcp")
 SIM_PORT = int(os.environ.get("SIM_PORT", "8600"))
@@ -214,11 +216,27 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path in ("/", "/index.html"):
+        parsed = urlsplit(self.path)
+        if parsed.path in ("/", "/index.html"):
             page = (STATIC_DIR / "index.html").read_bytes()
             self._send(200, page, "text/html; charset=utf-8")
-        else:
-            self._send(404, b"not found", "text/plain")
+            return
+
+        if parsed.path == "/api/candles":
+            params = parse_qs(parsed.query)
+            symbol = params.get("symbol", ["RELIANCE"])[0]
+            interval = params.get("interval", ["5m"])[0]
+            period = params.get("period", ["1d"])[0]
+            try:
+                payload = fetch_candles(symbol=symbol, interval=interval, period=period)
+                body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                self._send(200, body, "application/json; charset=utf-8")
+            except (ValueError, RuntimeError) as exc:
+                body = json.dumps({"error": str(exc)}).encode("utf-8")
+                self._send(400, body, "application/json; charset=utf-8")
+            return
+
+        self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
         if self.path != "/api/chat":
