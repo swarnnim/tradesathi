@@ -63,6 +63,27 @@ tool calls in a browser, with the MCP layer fully visible.
 | `paper_portfolio` | Holdings at live prices, invested value, unrealised P&L, cash |
 | `daily_brief` | Spoken-style brief: NIFTY / SENSEX / NIFTY BANK levels + top movers |
 
+## Charting foundation
+
+The simulator now includes an independent NSE candlestick view backed by a normalized historical OHLCV adapter:
+
+- Interactive candlesticks and volume bars
+- Symbol, timeframe, and history-range controls
+- SMA 20 and EMA 50 overlays
+- JSON endpoint: `GET /api/candles?symbol=RELIANCE&interval=5m&period=1d`
+- Provider/source and delayed-data warning shown in the UI
+- Indicator calculations in `indicators.py`: SMA, EMA, Wilder RSI, MACD, Bollinger Bands, ATR, and session VWAP
+
+The initial provider is Yahoo Finance via `yfinance`. Its coverage, intraday history limits, freshness, and availability are not guaranteed. The chart is for research and paper analysis, not execution-grade prices. A licensed/broker feed should be added through a separate provider adapter before relying on it for live trading.
+
+The browser chart uses the open-source TradingView Lightweight Charts library. Its license requires the TradingView attribution notice and link, which are displayed in the simulator footer. This library is a chart-rendering component; it does not include TradingView's hosted services, Premium entitlements, Pine Script runtime, or proprietary indicators.
+
+Run the indicator and normalization tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
 ## Setup
 
 ```bash
