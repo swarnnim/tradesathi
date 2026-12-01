@@ -107,6 +107,14 @@ def fetch_candles(symbol: str, interval: str = "5m", period: str = "1d") -> dict
         raise ValueError(f"Unsupported interval '{interval}'. Choose from: {', '.join(INTERVALS)}.")
     if period not in PERIODS:
         raise ValueError(f"Unsupported period '{period}'. Choose from: {', '.join(sorted(PERIODS))}.")
+    if interval in {"1m", "2m", "5m", "15m", "30m", "60m", "1h", "90m"}:
+        intraday_periods = {"1d", "5d", "1mo", "3mo"}
+        if period not in intraday_periods:
+            raise ValueError(
+                "Yahoo Finance intraday history is limited. Choose a range of 1d, 5d, 1mo, or 3mo."
+            )
+        if interval == "1m" and period not in {"1d", "5d"}:
+            raise ValueError("Yahoo Finance 1-minute history is very limited; choose 1d or 5d.")
 
     try:
         history = yf.Ticker(f"{normalized_symbol}.NS").history(
